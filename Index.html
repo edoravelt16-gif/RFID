@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RFID Reader & Data Management System</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Tone.js untuk efek suara bip pemindaian RFID -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                    <i data-lucide="radio" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg text-slate-900 leading-tight">RFID SmartLogger</h1>
+                    <p class="text-xs text-slate-500">Chainway C72 (Android 13) & Spreadsheet Sync</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Status Koneksi Reader Chainway C72 -->
+                <button onclick="openModal('c72GuideModal')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Chainway C72 Ready</span>
+                </button>
+
+                <!-- Tombol Konfigurasi Google Sheets -->
+                <button onclick="openModal('syncModal')" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                    <i data-lucide="sheet" class="w-4 h-4 text-emerald-600"></i>
+                    <span class="hidden md:inline">Sinkronisasi Sheets</span>
+                </button>
+
+                <!-- Tombol Ekspor CSV -->
+                <button onclick="exportToCSV()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Ekspor CSV</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Notification Banner / Toast Container -->
+        <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+        <!-- Ringkasan Statistik (Cards) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="credit-card" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Chip Terdaftar</p>
+                    <p id="statTotalChips" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="scan-line" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Pembacaan</p>
+                    <p id="statTotalScans" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="user-plus" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Chip Belum Terdaftar</p>
+                    <p id="statUnregistered" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="clock" class="w-6 h-6"></i>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Scan Terakhir</p>
+                    <p id="statLastScan" class="text-sm font-semibold text-slate-900 mt-1 truncate">-</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Grid Utama: Panel Pembacaan (Kiri) & Panel Form/Database (Kanan) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Panel Kiri: Pembacaan Chip RFID (5 Kolom) -->
+            <div class="lg:col-span-5 space-y-6">
+                
+                <!-- Card Scanner RFID -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="nfc" class="w-5 h-5 text-indigo-600"></i>
+                            <h2 class="font-semibold text-slate-900">Scanner / Pembaca RFID</h2>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button id="soundToggleBtn" onclick="toggleSound()" title="Suara Bip" class="p-1.5 rounded-lg hover:bg-slate-200/70 text-slate-600 transition">
+                                <i data-lucide="volume-2" class="w-4 h-4 text-indigo-600"></i>
+                            </button>
+                            <button onclick="simulateScan(true)" class="text-xs px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium transition">
+                                Simulasi Scan
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="p-5 space-y-4">
+                        <!-- Visualisasi Area Tap Kartu / UHF Trigger -->
+                        <div id="tapZone" onclick="focusRfidInput()" class="cursor-pointer group relative rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50/80 transition p-5 text-center flex flex-col items-center justify-center">
+                            <div class="w-14 h-14 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
+                                <i data-lucide="smartphone-nfc" class="w-7 h-7"></i>
+                            </div>
+                            <h3 class="font-semibold text-slate-800 text-sm sm:text-base">Tekan Trigger Pistol Chainway C72</h3>
+                            <p class="text-xs text-slate-500 mt-1 max-w-xs">
+                                Arahkan antena UHF C72 ke tag RFID dan tarik pelatuk (Trigger Key 293/294) untuk memindai EPC/UID.
+                            </p>
+                        </div>
+
+                        <!-- Mode Pemindaian Chainway C72 (Single vs Batch/Multi-Tag UHF) -->
+                        <div class="flex items-center justify-between bg-slate-100 p-1.5 rounded-xl text-xs">
+                            <button type="button" id="modeSingleBtn" onclick="setScanMode('single')" class="flex-1 py-2 px-3 rounded-lg font-semibold bg-white text-indigo-600 shadow-xs transition">
+                                Mode Single Tag
+                            </button>
+                            <button type="button" id="modeBatchBtn" onclick="setScanMode('batch')" class="flex-1 py-2 px-3 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition">
+                                Mode Batch UHF (Multi-Tag)
+                            </button>
+                        </div>
+
+                        <!-- Form Input UID / EPC RFID (Single Mode) -->
+                        <form id="scanForm" onsubmit="handleRfidScan(event)" class="space-y-3">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label for="rfidInput" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                        EPC / UID Tag RFID
+                                    </label>
+                                    <span id="triggerKeyIndicator" class="text-[11px] font-mono text-slate-400">Trigger: Standby</span>
+                                </div>
+                                <div class="relative flex items-center">
+                                    <input 
+                                        type="text" 
+                                        id="rfidInput" 
+                                        inputmode="none"
+                                        placeholder="Tarik trigger C72 untuk scan EPC..." 
+                                        autocomplete="off"
+                                        autofocus
+                                        class="w-full pl-4 pr-24 py-3.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition uppercase"
+                                    >
+                                    <button type="submit" class="absolute right-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition">
+                                        Baca
+                                    </button>
+                                </div>
+                                <p class="text-[11px] text-slate-400 mt-1">
+                                    *Keyboard virtual Android otomatis disembunyikan agar layar tidak tertutup saat menarik trigger. <button type="button" onclick="enableVirtualKeyboard()" class="text-indigo-600 underline">Ketik manual</button>
+                                </p>
+                            </div>
+                        </form>
+
+                        <!-- Form Batch UHF (Multi-Tag) untuk Chainway C72 Continuous Scan -->
+                        <div id="batchScanBox" class="hidden space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                    Area Continuous Scan UHF (Banyak Tag)
+                                </label>
+                                <span id="batchLineCount" class="text-xs font-bold text-indigo-600">0 Tag terbaca</span>
+                            </div>
+                            <textarea 
+                                id="batchRfidInput" 
+                                rows="4" 
+                                inputmode="none"
+                                oninput="updateBatchCounter()"
+                                placeholder="Tahan tombol trigger C72 untuk menyapu banyak tag UHF sekaligus..."
+                                class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            ></textarea>
+                            <div class="flex gap-2">
+                                <button type="button" onclick="processBatchScan()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition">
+                                    Proses Semua Tag Batch
+                                </button>
+                                <button type="button" onclick="document.getElementById('batchRfidInput').value=''; updateBatchCounter();" class="px-3 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-xl transition">
+                                    Reset
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Hasil Pembacaan Terakhir -->
+                        <div id="lastReadCard" class="hidden rounded-xl p-4 border transition-all">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-3">
+                                    <div id="lastReadIcon" class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"></div>
+                                    <div>
+                                        <span id="lastReadBadge" class="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold mb-1"></span>
+                                        <h4 id="lastReadTitle" class="font-bold text-slate-900 text-sm"></h4>
+                                        <p id="lastReadSubtitle" class="text-xs text-slate-600 font-mono mt-0.5"></p>
+                                    </div>
+                                </div>
+                                <span id="lastReadTime" class="text-[11px] text-slate-400 font-medium"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pengaturan Kolom Spreadsheet -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="columns" class="w-4 h-4 text-slate-500"></i>
+                            <h3 class="font-semibold text-sm text-slate-800">Kustomisasi Kolom Spreadsheet</h3>
+                        </div>
+                        <button onclick="openModal('columnModal')" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+                            Ubah Struktur Kolom
+                        </button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3">
+                        Sesuaikan nama kolom di bawah agar sama persis dengan header pada file Google Spreadsheet Anda:
+                    </p>
+                    <div id="activeColumnsPreview" class="flex flex-wrap gap-1.5"></div>
+                </div>
+            </div>
+
+            <!-- Panel Kanan: Form Penambahan Data & Database (7 Kolom) -->
+            <div class="lg:col-span-7 space-y-6">
+                
+                <!-- Card Form Tambah / Update Data Chip RFID -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="file-plus-2" class="w-5 h-5 text-indigo-600"></i>
+                            <h2 id="formModeTitle" class="font-semibold text-slate-900">Tambah / Daftarkan Data Chip RFID</h2>
+                        </div>
+                        <button type="button" onclick="resetRegisterForm()" class="text-xs text-slate-500 hover:text-slate-800 underline">
+                            Reset Form
+                        </button>
+                    </div>
+
+                    <form id="registerForm" onsubmit="handleSaveChipData(event)" class="p-5 space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <!-- Field Wajib: UID Chip -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                    UID Chip RFID <span class="text-rose-500">*</span>
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="regUid" 
+                                    required 
+                                    placeholder="Scan atau ketik UID chip..."
+                                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                            </div>
+
+                            <!-- Field Dinamis Berdasarkan Struktur Spreadsheet -->
+                            <div>
+                                <label id="labelCol1" class="block text-xs font-semibold text-slate-700 mb-1">
+                                    Nama Pemilik / Barang <span class="text-rose-500">*</span>
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="regCol1" 
+                                    required 
+                                    placeholder="Masukkan nama..."
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                            </div>
+
+                            <div>
+                                <label id="labelCol2" class="block text-xs font-semibold text-slate-700 mb-1">
+                                    Nomor Identitas / Kode (NIP/NIM/SKU)
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="regCol2" 
+                                    placeholder="Contoh: ID-2026001"
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                            </div>
+
+                            <div>
+                                <label id="labelCol3" class="block text-xs font-semibold text-slate-700 mb-1">
+                                    Kategori / Jabatan / Bagian
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="regCol3" 
+                                    placeholder="Contoh: Staf IT / Inventaris"
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label id="labelCol4" class="block text-xs font-semibold text-slate-700 mb-1">
+                                    Status
+                                </label>
+                                <select id="regCol4" class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="Aktif">Aktif</option>
+                                    <option value="Non-Aktif">Non-Aktif</option>
+                                    <option value="Dipinjam">Dipinjam</option>
+                                    <option value="Tersedia">Tersedia</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label id="labelCol5" class="block text-xs font-semibold text-slate-700 mb-1">
+                                    Keterangan Tambahan
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="regCol5" 
+                                    placeholder="Catatan opsional..."
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex flex-wrap items-center justify-between gap-3">
+                            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                                <input type="checkbox" id="autoSyncCheck" checked class="rounded text-indigo-600 focus:ring-indigo-500">
+                                <span>Otomatis kirim ke Google Spreadsheet (jika URL Webhook diatur)</span>
+                            </label>
+                            <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm flex items-center gap-2 transition">
+                                <i data-lucide="save" class="w-4 h-4"></i>
+                                <span>Simpan Data Chip</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Tab Navigasi: Database Chip vs Log Riwayat Pembacaan -->
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="border-b border-slate-200 px-5 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                        <div class="flex gap-4">
+                            <button onclick="switchTab('database')" id="tabDatabase" class="pb-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 transition">
+                                Database Chip Terdaftar (<span id="countDbBadge">0</span>)
+                            </button>
+                            <button onclick="switchTab('logs')" id="tabLogs" class="pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition">
+                                Log Pembacaan Real-time (<span id="countLogBadge">0</span>)
+                            </button>
+                        </div>
+
+                        <!-- Pencarian & Import CSV -->
+                        <div class="pb-3 flex items-center gap-2">
+                            <div class="relative">
+                                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                                <input 
+                                    type="text" 
+                                    id="searchInput" 
+                                    onkeyup="renderTables()" 
+                                    placeholder="Cari UID / Nama..." 
+                                    class="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 w-40 sm:w-48"
+                                >
+                            </div>
+                            <label class="cursor-pointer px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-medium text-slate-700 flex items-center gap-1 transition" title="Impor CSV dari Google Sheets">
+                                <i data-lucide="upload" class="w-3.5 h-3.5 text-slate-500"></i>
+                                <span>Impor CSV</span>
+                                <input type="file" accept=".csv" onchange="importFromCSV(event)" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Konten Tab 1: Database Chip -->
+                    <div id="viewDatabase" class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr id="dbTableHead" class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                                    <!-- Diisi via JS -->
+                                </tr>
+                            </thead>
+                            <tbody id="dbTableBody" class="divide-y divide-slate-100 text-sm">
+                                <!-- Diisi via JS -->
+                            </tbody>
+                        </table>
+                        <div id="emptyDbState" class="hidden py-10 text-center text-slate-400 text-sm">
+                            Belum ada data chip RFID yang tersimpan.
+                        </div>
+                    </div>
+
+                    <!-- Konten Tab 2: Log Riwayat Pembacaan -->
+                    <div id="viewLogs" class="hidden overflow-x-auto">
+                        <div class="px-5 py-2.5 bg-amber-50/60 border-b border-slate-100 flex items-center justify-between">
+                            <span class="text-xs text-slate-600">Menampilkan riwayat pemindaian kartu RFID terbaru</span>
+                            <button onclick="clearLogs()" class="text-xs text-rose-600 hover:underline font-medium">Bersihkan Log</button>
+                        </div>
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                                    <th class="py-3 px-4">Waktu Scan</th>
+                                    <th class="py-3 px-4">UID Chip</th>
+                                    <th class="py-3 px-4">Nama / Identitas</th>
+                                    <th class="py-3 px-4">Status</th>
+                                    <th class="py-3 px-4 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="logTableBody" class="divide-y divide-slate-100 text-sm">
+                                <!-- Diisi via JS -->
+                            </tbody>
+                        </table>
+                        <div id="emptyLogState" class="hidden py-10 text-center text-slate-400 text-sm">
+                            Belum ada aktivitas pembacaan RFID.
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL 1: Sinkronisasi Google Spreadsheet -->
+    <div id="syncModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-xl w-full shadow-xl border border-slate-200 overflow-hidden animate-fade-in">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="sheet" class="w-5 h-5 text-emerald-600"></i>
+                    <h3 class="font-bold text-slate-900">Integrasi Google Spreadsheet</h3>
+                </div>
+                <button onclick="closeModal('syncModal')" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+                <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-800 text-xs space-y-1">
+                    <p class="font-semibold">ID Spreadsheet Target Anda:</p>
+                    <p class="font-mono break-all text-[11px]">14Sd-22Y3bbfZ_8qvWEyHeFvvuh8s9m9t</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">
+                        URL Web App Google Apps Script (Untuk Kirim Data Otomatis)
+                    </label>
+                    <input 
+                        type="url" 
+                        id="webhookUrlInput" 
+                        placeholder="https://script.google.com/macros/s/AKfycb.../exec" 
+                        class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    >
+                    <p class="text-[11px] text-slate-500 mt-1">
+                        Tempelkan URL deployment Google Apps Script dari spreadsheet Anda agar setiap penambahan & scan chip langsung masuk ke Google Sheets secara real-time.
+                    </p>
+                </div>
+
+                <div class="border-t border-slate-100 pt-3">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-semibold text-slate-700">Kode Google Apps Script (Salin ke Ekstensi > Apps Script):</span>
+                        <button onclick="copyAppsScript()" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Salin Kode</span>
+                        </button>
+                    </div>
+                    <pre id="appsScriptCode" class="bg-slate-900 text-slate-100 p-3 rounded-xl text-[11px] font-mono overflow-x-auto leading-relaxed">function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  
+  // Menambahkan baris baru sesuai urutan kolom
+  sheet.appendRow([
+    data.timestamp,
+    data.uid,
+    data.col1,
+    data.col2,
+    data.col3,
+    data.col4,
+    data.col5,
+    data.actionType
+  ]);
+  
+  return ContentService.createTextOutput(JSON.stringify({"status": "success"}))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+                </div>
+            </div>
+            <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <button onclick="closeModal('syncModal')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-200 transition">Batal</button>
+                <button onclick="saveWebhookSettings()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition">Simpan Pengaturan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Panduan Setup Chainway C72 (Android 13) -->
+    <div id="c72GuideModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-indigo-600 text-white">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    <h3 class="font-bold">Setup Chainway C72 (Android 13)</h3>
+                </div>
+                <button onclick="closeModal('c72GuideModal')" class="text-white/80 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-6 space-y-4 text-xs sm:text-sm text-slate-700 max-h-[75vh] overflow-y-auto">
+                <p class="text-slate-600">
+                    Agar browser Chrome di perangkat <strong>Chainway C72 Android 13</strong> langsung menangkap pembacaan UHF RFID saat pelatuk (trigger) ditekan, aktifkan fitur bawaan <strong>Keyboard Emulator</strong>:
+                </p>
+                <ol class="list-decimal pl-5 space-y-2.5">
+                    <li>Buka aplikasi bawaan <strong>AppCenter / KeyboardEmulator</strong> di layar Android 13 Chainway C72 Anda.</li>
+                    <li>Masuk ke menu <strong>Function / UHF</strong> dan centang <strong>Enable Scanner</strong>.</li>
+                    <li>Pada bagian <strong>KeyCode / Scan Key</strong>, pastikan kode tombol pistol trigger tercentang (biasanya <code>293</code> atau <code>294</code>).</li>
+                    <li>Buka tab <strong>AppSettings / Process Mode</strong>:
+                        <ul class="list-disc pl-4 mt-1 text-slate-600 space-y-1">
+                            <li>Pilih <strong>Output Mode:</strong> <code>Keyboard Input</code> (atau <code>Fill in Input Box</code>).</li>
+                            <li>Pilih <strong>End Mark / Suffix:</strong> <code>Enter</code> (wajib agar web otomatis memproses setiap tag yang terbaca).</li>
+                            <li><strong>Data Format:</strong> Pilih <code>EPC</code> (atau <code>TID</code> sesuai kebutuhan chip Anda).</li>
+                        </ul>
+                    </li>
+                    <li>Kembali ke Google Chrome dan buka web ini. Kursor akan otomatis siap menerima sapuan UHF RFID!</li>
+                </ol>
+                <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs">
+                    <strong>Tips Android 13:</strong> Gunakan menu <em>"Tambahkan ke Layar Utama" (Add to Home Screen)</em> di Chrome C72 agar aplikasi tampil layar penuh seperti aplikasi Android native.
+                </div>
+            </div>
+            <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button onclick="closeModal('c72GuideModal')" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Mengerti</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Kustomisasi Struktur Kolom Spreadsheet -->
+    <div id="columnModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 class="font-bold text-slate-900">Sesuaikan Header Kolom</h3>
+                <button onclick="closeModal('columnModal')" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveColumnHeaders(event)" class="p-6 space-y-3 text-sm">
+                <p class="text-xs text-slate-500 mb-2">Ubah label kolom agar sesuai dengan kolom pada Spreadsheet Anda:</p>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kolom 1 (Utama)</label>
+                    <input type="text" id="editCol1" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kolom 2</label>
+                    <input type="text" id="editCol2" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kolom 3</label>
+                    <input type="text" id="editCol3" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kolom 4</label>
+                    <input type="text" id="editCol4" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kolom 5</label>
+                    <input type="text" id="editCol5" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
+                </div>
+                <div class="pt-3 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('columnModal')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Terapkan Kolom</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // STATE & INISIALISASI DATA
+        // ==========================================
+        const STORAGE_KEYS = {
+            CHIPS: 'rfid_app_chips_v1',
+            LOGS: 'rfid_app_logs_v1',
+            COLUMNS: 'rfid_app_columns_v1',
+            WEBHOOK: 'rfid_app_webhook_v1'
+        };
+
+        // Default header kolom (dapat dikustomisasi sesuai isi spreadsheet)
+        let columnHeaders = JSON.parse(localStorage.getItem(STORAGE_KEYS.COLUMNS)) || {
+            col1: 'Nama Pemilik / Item',
+            col2: 'Nomor Identitas / Kode',
+            col3: 'Kategori / Bagian',
+            col4: 'Status',
+            col5: 'Keterangan'
+        };
+
+        // Data awal contoh jika penyimpanan masih kosong
+        let registeredChips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHIPS)) || [
+            {
+                uid: '04A289B1C3',
+                col1: 'Budi Santoso',
+                col2: 'EMP-202601',
+                col3: 'Operasional',
+                col4: 'Aktif',
+                col5: 'Kartu Akses Utama',
+                updatedAt: new Date().toLocaleString('id-ID')
+            },
+            {
+                uid: '89F12D44E0',
+                col1: 'Laptop Dell Latitude 5430',
+                col2: 'INV-LPT-09',
+                col3: 'Aset IT',
+                col4: 'Tersedia',
+                col5: 'Ruang Server Lt. 2',
+                updatedAt: new Date().toLocaleString('id-ID')
+            }
+        ];
+
+        let scanLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.LOGS)) || [];
+        let webhookUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK) || '';
+        let soundEnabled = true;
+        let currentScanMode = 'single'; // 'single' atau 'batch'
+
+        // ==========================================
+        // OPTIMASI KHUSUS CHAINWAY C72 (ANDROID 13)
+        // ==========================================
+        function setScanMode(mode) {
+            currentScanMode = mode;
+            const singleBtn = document.getElementById('modeSingleBtn');
+            const batchBtn = document.getElementById('modeBatchBtn');
+            const scanForm = document.getElementById('scanForm');
+            const batchBox = document.getElementById('batchScanBox');
+
+            if (mode === 'single') {
+                singleBtn.className = 'flex-1 py-2 px-3 rounded-lg font-semibold bg-white text-indigo-600 shadow-xs transition';
+                batchBtn.className = 'flex-1 py-2 px-3 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition';
+                scanForm.classList.remove('hidden');
+                batchBox.classList.add('hidden');
+                focusRfidInput();
+            } else {
+                batchBtn.className = 'flex-1 py-2 px-3 rounded-lg font-semibold bg-white text-indigo-600 shadow-xs transition';
+                singleBtn.className = 'flex-1 py-2 px-3 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition';
+                batchBox.classList.remove('hidden');
+                scanForm.classList.add('hidden');
+                const batchInput = document.getElementById('batchRfidInput');
+                batchInput.focus();
+            }
+        }
+
+        function enableVirtualKeyboard() {
+            const input = document.getElementById('rfidInput');
+            input.setAttribute('inputmode', 'text');
+            input.focus();
+            showToast('Keyboard virtual Android diaktifkan.', 'info');
+        }
+
+        function updateBatchCounter() {
+            const raw = document.getElementById('batchRfidInput').value;
+            const tags = [...new Set(raw.split(/[\r\n,\s]+/).map(t => t.trim().toUpperCase()).filter(Boolean))];
+            document.getElementById('batchLineCount').textContent = `${tags.length} Tag unik terbaca`;
+        }
+
+        function processBatchScan() {
+            const textarea = document.getElementById('batchRfidInput');
+            const raw = textarea.value;
+            const uniqueTags = [...new Set(raw.split(/[\r\n,\s]+/).map(t => t.trim().toUpperCase().replace(/[^A-Z0-9:-]/g, '')).filter(Boolean))];
+
+            if (uniqueTags.length === 0) {
+                showToast('Belum ada tag UHF di area batch.', 'warning');
+                return;
+            }
+
+            uniqueTags.forEach(uid => processUid(uid, true));
+            textarea.value = '';
+            updateBatchCounter();
+            playBeep('success');
+            showToast(`Berhasil memproses ${uniqueTags.length} tag RFID sekaligus!`, 'success');
+        }
+
+        // Deteksi tombol trigger hardware Chainway C72 (KeyCode 293, 294, atau 139)
+        window.addEventListener('keydown', (e) => {
+            const triggerCodes = [293, 294, 139, 140];
+            if (triggerCodes.includes(e.keyCode)) {
+                const indicator = document.getElementById('triggerKeyIndicator');
+                if (indicator) {
+                    indicator.textContent = `Trigger Active (Key:${e.keyCode})`;
+                    indicator.classList.add('text-emerald-600', 'font-bold');
+                }
+                if (currentScanMode === 'single') {
+                    const input = document.getElementById('rfidInput');
+                    if (document.activeElement !== input) input.focus();
+                } else {
+                    const batchInput = document.getElementById('batchRfidInput');
+                    if (document.activeElement !== batchInput) batchInput.focus();
+                }
+            }
+        });
+
+        // ==========================================
+        // EFEK SUARA (TONE.JS)
+        // ==========================================
+        function playBeep(type = 'success') {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                const synth = new Tone.Synth().toDestination();
+                if (type === 'success') {
+                    synth.triggerAttackRelease('C6', '0.1');
+                } else if (type === 'new') {
+                    synth.triggerAttackRelease('E5', '0.08');
+                    setTimeout(() => synth.triggerAttackRelease('G5', '0.12'), 100);
+                } else {
+                    synth.triggerAttackRelease('A3', '0.2');
+                }
+            } catch (e) {
+                console.warn('Audio tidak dapat diputar:', e);
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('soundToggleBtn');
+            btn.innerHTML = soundEnabled 
+                ? '<i data-lucide="volume-2" class="w-4 h-4 text-indigo-600"></i>' 
+                : '<i data-lucide="volume-x" class="w-4 h-4 text-slate-400"></i>';
+            lucide.createIcons();
+            showToast(soundEnabled ? 'Suara pemindaian diaktifkan' : 'Suara pemindaian dimatikan', 'info');
+        }
+
+        // ==========================================
+        // LOGIKA PEMBACAAN RFID
+        // ==========================================
+        function focusRfidInput() {
+            const input = document.getElementById('rfidInput');
+            input.setAttribute('inputmode', 'none'); // Cegah keyboard layar muncul saat fokus otomatis di Android
+            input.focus();
+            input.select();
+        }
+
+        function handleRfidScan(event) {
+            if (event) event.preventDefault();
+            const input = document.getElementById('rfidInput');
+            const rawUid = input.value.trim().toUpperCase().replace(/[^A-Z0-9:-]/g, '');
+
+            if (!rawUid) {
+                showToast('Masukkan atau tempelkan chip RFID terlebih dahulu.', 'warning');
+                return;
+            }
+
+            processUid(rawUid);
+            input.value = '';
+            input.focus();
+        }
+
+        function processUid(uid, isBatch = false) {
+            const now = new Date().toLocaleString('id-ID', {
+                day: '2-digit', month: 'short', year: 'numeric',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+
+            // Cari di database chip terdaftar
+            const existingChip = registeredChips.find(item => item.uid === uid);
+
+            // Tambahkan ke log riwayat
+            const logEntry = {
+                id: Date.now() + Math.random(),
+                timestamp: now,
+                uid: uid,
+                name: existingChip ? existingChip.col1 : 'Chip Belum Terdaftar',
+                detail: existingChip ? `${existingChip.col2} • ${existingChip.col3}` : 'Perlu Registrasi Data',
+                isRegistered: !!existingChip
+            };
+
+            scanLogs.unshift(logEntry);
+            if (scanLogs.length > 200) scanLogs.pop(); // Batasi 200 log terakhir di browser
+            saveToStorage();
+
+            // Tampilkan kartu hasil scan terakhir
+            updateLastReadBanner(logEntry, existingChip);
+
+            if (existingChip) {
+                if (!isBatch) {
+                    playBeep('success');
+                    showToast(`Terbaca: ${existingChip.col1} (${uid})`, 'success');
+                }
+                
+                // Kirim log pembacaan ke Google Sheets jika webhook aktif
+                sendToGoogleSheets({
+                    timestamp: now,
+                    uid: uid,
+                    col1: existingChip.col1,
+                    col2: existingChip.col2,
+                    col3: existingChip.col3,
+                    col4: existingChip.col4,
+                    col5: existingChip.col5,
+                    actionType: 'SCAN_MASUK'
+                });
+            } else {
+                if (!isBatch) {
+                    playBeep('new');
+                    showToast(`Chip baru terdeteksi (${uid})! Silakan lengkapi data.`, 'warning');
+                    
+                    // Otomatis isi UID ke form pendaftaran agar user tinggal mengisi nama & data lainnya
+                    document.getElementById('regUid').value = uid;
+                    document.getElementById('formModeTitle').textContent = `Daftarkan Chip Baru: ${uid}`;
+                    document.getElementById('regCol1').focus();
+                }
+            }
+
+            updateUI();
+        }
+
+        function updateLastReadBanner(logEntry, chipData) {
+            const card = document.getElementById('lastReadCard');
+            const icon = document.getElementById('lastReadIcon');
+            const badge = document.getElementById('lastReadBadge');
+            const title = document.getElementById('lastReadTitle');
+            const subtitle = document.getElementById('lastReadSubtitle');
+            const time = document.getElementById('lastReadTime');
+
+            card.classList.remove('hidden', 'bg-emerald-50/70', 'border-emerald-200', 'bg-amber-50/70', 'border-amber-200');
+            
+            if (chipData) {
+                card.classList.add('bg-emerald-50/70', 'border-emerald-200');
+                icon.className = 'w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0';
+                icon.innerHTML = '<i data-lucide="check-circle-2" class="w-5 h-5"></i>';
+                badge.className = 'inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold mb-1 bg-emerald-100 text-emerald-800';
+                badge.textContent = 'CHIP TERDAFTAR';
+                title.textContent = `${chipData.col1} (${chipData.col4})`;
+                subtitle.textContent = `UID: ${chipData.uid} | ${chipData.col2 || '-'}`;
+            } else {
+                card.classList.add('bg-amber-50/70', 'border-amber-200');
+                icon.className = 'w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0';
+                icon.innerHTML = '<i data-lucide="alert-circle" class="w-5 h-5"></i>';
+                badge.className = 'inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold mb-1 bg-amber-100 text-amber-800';
+                badge.textContent = 'CHIP BARU / BELUM TERDAFTAR';
+                title.textContent = 'Data Belum Ditemukan di Spreadsheet';
+                subtitle.textContent = `UID: ${logEntry.uid} — Lengkapi form di samping untuk menyimpan`;
+            }
+
+            time.textContent = logEntry.timestamp;
+            lucide.createIcons();
+        }
+
+        function simulateScan(registered) {
+            if (registered && registeredChips.length > 0) {
+                const randomChip = registeredChips[Math.floor(Math.random() * registeredChips.length)];
+                processUid(randomChip.uid);
+            } else {
+                // Generate random 10-char Hex UID
+                const hex = Array.from({length: 10}, () => Math.floor(Math.random() * 16).toString(16)).join('').toUpperCase();
+                processUid(hex);
+            }
+        }
+
+        // ==========================================
+        // PENAMBAHAN & PENGEDITAN DATA CHIP RFID
+        // ==========================================
+        function handleSaveChipData(event) {
+            event.preventDefault();
+
+            const uid = document.getElementById('regUid').value.trim().toUpperCase();
+            const col1 = document.getElementById('regCol1').value.trim();
+            const col2 = document.getElementById('regCol2').value.trim();
+            const col3 = document.getElementById('regCol3').value.trim();
+            const col4 = document.getElementById('regCol4').value;
+            const col5 = document.getElementById('regCol5').value.trim();
+            const now = new Date().toLocaleString('id-ID');
+
+            if (!uid || !col1) {
+                showToast('UID Chip dan Nama wajib diisi.', 'warning');
+                return;
+            }
+
+            const existingIndex = registeredChips.findIndex(c => c.uid === uid);
+            const chipPayload = {
+                uid, col1, col2, col3, col4, col5,
+                updatedAt: now
+            };
+
+            let actionType = 'TAMBAH_DATA_BARU';
+            if (existingIndex > -1) {
+                registeredChips[existingIndex] = chipPayload;
+                actionType = 'UPDATE_DATA_CHIP';
+                showToast(`Data chip ${uid} berhasil diperbarui!`, 'success');
+            } else {
+                registeredChips.unshift(chipPayload);
+                showToast(`Chip baru ${uid} berhasil ditambahkan ke database!`, 'success');
+            }
+
+            saveToStorage();
+            updateUI();
+
+            // Kirim ke Google Spreadsheet jika dicentang
+            if (document.getElementById('autoSyncCheck').checked) {
+                sendToGoogleSheets({
+                    timestamp: now,
+                    ...chipPayload,
+                    actionType: actionType
+                });
+            }
+
+            resetRegisterForm();
+            focusRfidInput();
+        }
+
+        function editChip(uid) {
+            const chip = registeredChips.find(c => c.uid === uid);
+            if (!chip) return;
+
+            document.getElementById('regUid').value = chip.uid;
+            document.getElementById('regCol1').value = chip.col1;
+            document.getElementById('regCol2').value = chip.col2;
+            document.getElementById('regCol3').value = chip.col3;
+            document.getElementById('regCol4').value = chip.col4;
+            document.getElementById('regCol5').value = chip.col5;
+
+            document.getElementById('formModeTitle').textContent = `Edit Data Chip: ${chip.uid}`;
+            document.getElementById('regCol1').focus();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function deleteChip(uid) {
+            registeredChips = registeredChips.filter(c => c.uid !== uid);
+            saveToStorage();
+            updateUI();
+            showToast(`Data chip ${uid} telah dihapus.`, 'info');
+        }
+
+        function resetRegisterForm() {
+            document.getElementById('registerForm').reset();
+            document.getElementById('formModeTitle').textContent = 'Tambah / Daftarkan Data Chip RFID';
+        }
+
+        function clearLogs() {
+            scanLogs = [];
+            saveToStorage();
+            updateUI();
+            showToast('Riwayat pembacaan telah dibersihkan.', 'info');
+        }
+
+        // ==========================================
+        // INTEGRASI SPREADSHEET (CSV & WEBHOOK)
+        // ==========================================
+        async function sendToGoogleSheets(payload) {
+            if (!webhookUrl) return;
+            try {
+                await fetch(webhookUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                console.log('Data terkirim ke Google Sheets:', payload);
+            } catch (error) {
+                console.error('Gagal mengirim ke Google Sheets:', error);
+                showToast('Gagal sinkronisasi ke Google Sheets. Periksa URL Webhook.', 'warning');
+            }
+        }
+
+        function exportToCSV() {
+            if (registeredChips.length === 0) {
+                showToast('Tidak ada data untuk diekspor.', 'warning');
+                return;
+            }
+
+            const headers = [
+                'UID Chip RFID',
+                columnHeaders.col1,
+                columnHeaders.col2,
+                columnHeaders.col3,
+                columnHeaders.col4,
+                columnHeaders.col5,
+                'Terakhir Diperbarui'
+            ];
+
+            const rows = registeredChips.map(c => [
+                `"${c.uid}"`,
+                `"${(c.col1 || '').replace(/"/g, '""')}"`,
+                `"${(c.col2 || '').replace(/"/g, '""')}"`,
+                `"${(c.col3 || '').replace(/"/g, '""')}"`,
+                `"${(c.col4 || '').replace(/"/g, '""')}"`,
+                `"${(c.col5 || '').replace(/"/g, '""')}"`,
+                `"${c.updatedAt}"`
+            ]);
+
+            const csvContent = "data:text/csv;charset=utf-8," 
+                + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `Data_RFID_Spreadsheet_${new Date().toISOString().slice(0,10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            showToast('File CSV berhasil diunduh! Siap dibuka di Google Sheets.', 'success');
+        }
+
+        function importFromCSV(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+                if (lines.length < 2) {
+                    showToast('File CSV kosong atau format tidak sesuai.', 'warning');
+                    return;
+                }
+
+                let importedCount = 0;
+                // Lewati baris header (index 0)
+                for (let i = 1; i < lines.length; i++) {
+                    const cols = lines[i].split(',').map(val => val.replace(/^"|"$/g, '').trim());
+                    if (cols[0]) {
+                        const uid = cols[0].toUpperCase();
+                        const newEntry = {
+                            uid: uid,
+                            col1: cols[1] || 'Tanpa Nama',
+                            col2: cols[2] || '',
+                            col3: cols[3] || '',
+                            col4: cols[4] || 'Aktif',
+                            col5: cols[5] || '',
+                            updatedAt: cols[6] || new Date().toLocaleString('id-ID')
+                        };
+
+                        const idx = registeredChips.findIndex(c => c.uid === uid);
+                        if (idx > -1) {
+                            registeredChips[idx] = newEntry;
+                        } else {
+                            registeredChips.push(newEntry);
+                        }
+                        importedCount++;
+                    }
+                }
+
+                saveToStorage();
+                updateUI();
+                showToast(`Berhasil mengimpor ${importedCount} data chip dari CSV!`, 'success');
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // ==========================================
+        // RENDER UI & TABEL
+        // ==========================================
+        function updateUI() {
+            // Update Label Form & Preview Kolom
+            document.getElementById('labelCol1').innerHTML = `${columnHeaders.col1} <span class="text-rose-500">*</span>`;
+            document.getElementById('labelCol2').textContent = columnHeaders.col2;
+            document.getElementById('labelCol3').textContent = columnHeaders.col3;
+            document.getElementById('labelCol4').textContent = columnHeaders.col4;
+            document.getElementById('labelCol5').textContent = columnHeaders.col5;
+
+            const colPreview = document.getElementById('activeColumnsPreview');
+            colPreview.innerHTML = ['UID RFID', columnHeaders.col1, columnHeaders.col2, columnHeaders.col3, columnHeaders.col4, columnHeaders.col5]
+                .map(col => `<span class="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-xs font-medium border border-slate-200">${col}</span>`)
+                .join('');
+
+            // Update Statistik
+            document.getElementById('statTotalChips').textContent = registeredChips.length;
+            document.getElementById('statTotalScans').textContent = scanLogs.length;
+            const unregisteredCount = scanLogs.filter(l => !l.isRegistered).length;
+            document.getElementById('statUnregistered').textContent = unregisteredCount;
+            document.getElementById('statLastScan').textContent = scanLogs.length > 0 ? `${scanLogs[0].name} (${scanLogs[0].uid})` : '-';
+
+            document.getElementById('countDbBadge').textContent = registeredChips.length;
+            document.getElementById('countLogBadge').textContent = scanLogs.length;
+
+            renderTables();
+        }
+
+        function renderTables() {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+
+            // 1. Render Header Tabel Database
+            const dbHead = document.getElementById('dbTableHead');
+            dbHead.innerHTML = `
+                <th class="py-3 px-4">UID Chip</th>
+                <th class="py-3 px-4">${columnHeaders.col1}</th>
+                <th class="py-3 px-4 hidden md:table-cell">${columnHeaders.col2}</th>
+                <th class="py-3 px-4 hidden sm:table-cell">${columnHeaders.col3}</th>
+                <th class="py-3 px-4">${columnHeaders.col4}</th>
+                <th class="py-3 px-4 text-right">Aksi</th>
+            `;
+
+            // 2. Render Body Tabel Database
+            const filteredChips = registeredChips.filter(c => 
+                c.uid.toLowerCase().includes(query) ||
+                (c.col1 && c.col1.toLowerCase().includes(query)) ||
+                (c.col2 && c.col2.toLowerCase().includes(query)) ||
+                (c.col3 && c.col3.toLowerCase().includes(query))
+            );
+
+            const dbBody = document.getElementById('dbTableBody');
+            const emptyDb = document.getElementById('emptyDbState');
+
+            if (filteredChips.length === 0) {
+                dbBody.innerHTML = '';
+                emptyDb.classList.remove('hidden');
+            } else {
+                emptyDb.classList.add('hidden');
+                dbBody.innerHTML = filteredChips.map(chip => {
+                    const statusBadge = chip.col4 === 'Aktif' || chip.col4 === 'Tersedia'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+
+                    return `
+                        <tr class="hover:bg-slate-50/80 transition">
+                            <td class="py-3 px-4 font-mono text-xs font-semibold text-indigo-600">${chip.uid}</td>
+                            <td class="py-3 px-4">
+                                <div class="font-medium text-slate-900">${chip.col1}</div>
+                                <div class="text-xs text-slate-400 md:hidden">${chip.col2 || ''}</div>
+                            </td>
+                            <td class="py-3 px-4 text-xs text-slate-600 hidden md:table-cell">${chip.col2 || '-'}</td>
+                            <td class="py-3 px-4 text-xs text-slate-600 hidden sm:table-cell">${chip.col3 || '-'}</td>
+                            <td class="py-3 px-4">
+                                <span class="px-2 py-0.5 rounded-md text-xs font-medium border ${statusBadge}">${chip.col4}</span>
+                            </td>
+                            <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">
+                                <button onclick="processUid('${chip.uid}')" class="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition" title="Simulasi Scan Chip Ini">
+                                    <i data-lucide="scan" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="editChip('${chip.uid}')" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="Edit Data">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteChip('${chip.uid}')" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Hapus">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            // 3. Render Body Tabel Log Pembacaan
+            const filteredLogs = scanLogs.filter(l => 
+                l.uid.toLowerCase().includes(query) || 
+                l.name.toLowerCase().includes(query)
+            );
+
+            const logBody = document.getElementById('logTableBody');
+            const emptyLog = document.getElementById('emptyLogState');
+
+            if (filteredLogs.length === 0) {
+                logBody.innerHTML = '';
+                emptyLog.classList.remove('hidden');
+            } else {
+                emptyLog.classList.add('hidden');
+                logBody.innerHTML = filteredLogs.map(log => `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">${log.timestamp}</td>
+                        <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-800">${log.uid}</td>
+                        <td class="py-3 px-4">
+                            <div class="font-medium text-slate-900 text-xs sm:text-sm">${log.name}</div>
+                            <div class="text-[11px] text-slate-400">${log.detail}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                            ${log.isRegistered 
+                                ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Terdaftar</span>'
+                                : '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Baru</span>'
+                            }
+                        </td>
+                        <td class="py-3 px-4 text-right">
+                            ${!log.isRegistered 
+                                ? `<button onclick="document.getElementById('regUid').value='${log.uid}'; document.getElementById('regCol1').focus();" class="text-xs font-semibold text-indigo-600 hover:underline">Daftarkan</button>`
+                                : `<span class="text-xs text-slate-400">Tercatat</span>`
+                            }
+                        </td>
+                    </tr>
+                `).join('');
+            }
+
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // NAVIGASI TAB, MODAL & STORAGE
+        // ==========================================
+        function switchTab(tab) {
+            const tabDb = document.getElementById('tabDatabase');
+            const tabLogs = document.getElementById('tabLogs');
+            const viewDb = document.getElementById('viewDatabase');
+            const viewLogs = document.getElementById('viewLogs');
+
+            if (tab === 'database') {
+                tabDb.className = 'pb-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 transition';
+                tabLogs.className = 'pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition';
+                viewDb.classList.remove('hidden');
+                viewLogs.classList.add('hidden');
+            } else {
+                tabLogs.className = 'pb-3 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 transition';
+                tabDb.className = 'pb-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition';
+                viewLogs.classList.remove('hidden');
+                viewDb.classList.add('hidden');
+            }
+        }
+
+        function openModal(id) {
+            if (id === 'syncModal') {
+                document.getElementById('webhookUrlInput').value = webhookUrl;
+            } else if (id === 'columnModal') {
+                document.getElementById('editCol1').value = columnHeaders.col1;
+                document.getElementById('editCol2').value = columnHeaders.col2;
+                document.getElementById('editCol3').value = columnHeaders.col3;
+                document.getElementById('editCol4').value = columnHeaders.col4;
+                document.getElementById('editCol5').value = columnHeaders.col5;
+            }
+            const modal = document.getElementById(id);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveWebhookSettings() {
+            webhookUrl = document.getElementById('webhookUrlInput').value.trim();
+            localStorage.setItem(STORAGE_KEYS.WEBHOOK, webhookUrl);
+            closeModal('syncModal');
+            showToast('Pengaturan sinkronisasi Google Sheets disimpan.', 'success');
+        }
+
+        function saveColumnHeaders(event) {
+            event.preventDefault();
+            columnHeaders = {
+                col1: document.getElementById('editCol1').value.trim(),
+                col2: document.getElementById('editCol2').value.trim(),
+                col3: document.getElementById('editCol3').value.trim(),
+                col4: document.getElementById('editCol4').value.trim(),
+                col5: document.getElementById('editCol5').value.trim()
+            };
+            localStorage.setItem(STORAGE_KEYS.COLUMNS, JSON.stringify(columnHeaders));
+            closeModal('columnModal');
+            updateUI();
+            showToast('Struktur kolom berhasil diperbarui.', 'success');
+        }
+
+        function copyAppsScript() {
+            const code = document.getElementById('appsScriptCode').textContent;
+            const textarea = document.createElement('textarea');
+            textarea.value = code;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast('Kode Google Apps Script disalin ke clipboard!', 'success');
+        }
+
+        function saveToStorage() {
+            localStorage.setItem(STORAGE_KEYS.CHIPS, JSON.stringify(registeredChips));
+            localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(scanLogs));
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-emerald-900 text-white border-emerald-700',
+                warning: 'bg-amber-900 text-white border-amber-700',
+                info: 'bg-slate-900 text-white border-slate-700'
+            };
+
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-medium flex items-center justify-between gap-3 transition-all transform translate-y-0 opacity-100 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${message}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Inisialisasi saat halaman dimuat
+        window.addEventListener('DOMContentLoaded', () => {
+            updateUI();
+            focusRfidInput();
+        });
+    </script>
+</body>
+</html>
